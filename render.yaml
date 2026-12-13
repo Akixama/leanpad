@@ -6,3 +6,5 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
+    domains:
+      - leanpad.live
