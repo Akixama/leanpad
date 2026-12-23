@@ -29,7 +29,7 @@ def iMenu : String := icon "<path d='M4 7h16M4 12h16M4 17h16'/>" 18
 def iRefresh : String := icon "<path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5'/>" 14
 
 def brand : String :=
-  "<a class='brand' href='/' aria-label='LeanPad home'><svg width='18' height='18' viewBox='0 0 18 18' aria-hidden='true'><path d='M3 2v14M3 9h12M15 4v10' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round'/></svg><span>LeanPad</span></a>"
+  "<a class='brand' href='/' aria-label='LeanPad home'><svg width='20' height='20' viewBox='80 76 248 248' aria-hidden='true'><path d='M112 100V300H296M184 228C244 216 280 172 290 104' fill='none' stroke='currentColor' stroke-width='42' stroke-linecap='round' stroke-linejoin='round'/></svg><span>LeanPad</span></a>"
 
 def cls (ok : Bool) : String := if ok then "pass" else "fail"
 
