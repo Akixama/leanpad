@@ -289,9 +289,9 @@ def andList : List String → String
 
 def perMillion (n : Nat) : String := decimal n 3 3
 
-def onchainNote (report : Option Json) : String :=
+def onchainNote (report : Option Json) (mainnet : Bool := false) : String :=
   let body := match report with
-    | none => "<p>BoundLaunch, the on-chain program, is written in Lean in <code>onchain/BoundLaunch.lean</code>. Build and test it locally to see its report here. It runs on devnet and is not deployed to mainnet yet.</p>"
+    | none => s!"<p>BoundLaunch, the on-chain program, is written in Lean in <code>onchain/BoundLaunch.lean</code>. Build and test it locally to see its report here. It runs on {if mainnet then "mainnet" else "devnet and is not deployed to mainnet yet"}.</p>"
     | some r =>
       let n (k : String) : Nat := (natOf (r.getObjValD k)).getD 0
       let replay := str r "leanReplay"
@@ -299,7 +299,8 @@ def onchainNote (report : Option Json) : String :=
       (if replay.isEmpty then "" else s!"<p class='onchain-replay'><span class='turnstile'>⊢</span> {esc (replay.replace "Bound.Launch.step" "")}<code>Bound.Launch.step</code></p>") ++
       s!"<dl class='onchain-stats'><div><dt>Launch</dt><dd>{commas (n "cuLaunch")} CU</dd></div><div><dt>Buy</dt><dd>≤ {commas (n "cuBuyMax")} CU</dd></div><div><dt>Sell</dt><dd>≤ {commas (n "cuSellMax")} CU</dd></div>" ++
       (if n "cuMigrate" > 0 then s!"<div><dt>Migrate</dt><dd>{commas (n "cuMigrate")} CU</dd></div>" else "") ++
-      "<div><dt>Devnet</dt><dd><a class='text-link' href='/coins'>Live</a></dd></div><div><dt>Mainnet</dt><dd>Not deployed</dd></div></dl>"
+      (if mainnet then "<div><dt>Mainnet</dt><dd><a class='text-link' href='/coins'>Live</a></dd></div><div><dt>Outside review</dt><dd>Not yet</dd></div></dl>"
+       else "<div><dt>Devnet</dt><dd><a class='text-link' href='/coins'>Live</a></dd></div><div><dt>Mainnet</dt><dd>Not deployed</dd></div></dl>")
   s!"<div class='onchain-note'><h3>The program behind it</h3>{body}</div>"
 
 def promiseList (audit : Option Json) (key : String := "promises") : String :=
@@ -312,7 +313,7 @@ def promiseList (audit : Option Json) (key : String := "promises") : String :=
         | [] => ("", "")
       s!"<div class='proof-item'><code>{esc (str p "name")}</code><p><span class='promise-area'>{esc area}</span> {esc rest}</p></div>")
 
-def launchSection (input : LaunchInput) (result : Except String LaunchResult) (audit : Option Json) (report : Option Json) : String :=
+def launchSection (input : LaunchInput) (result : Except String LaunchResult) (audit : Option Json) (report : Option Json) (mainnet : Bool := false) : String :=
   let field (lbl name value unit : String) :=
     s!"<label>{lbl}<span class='unit-input'><input name='{name}' inputmode='decimal' value='{esc value}'><span>{unit}</span></span></label>"
   let form :=
@@ -344,7 +345,7 @@ def launchSection (input : LaunchInput) (result : Except String LaunchResult) (a
     | .error _ => ""
   "<section class='content-section' id='launch'>" ++
   sectionHead "Launch a coin whose rules are theorems" "State the numbers. Lean decides whether they are valid, writes the coin's certificate and proves every promise below for it, before anything is launched" ++
-  s!"<div class='launch-layout'>{form}{goal}</div>{preview}{onchainNote report}</section>"
+  s!"<div class='launch-layout'>{form}{goal}</div>{preview}{onchainNote report mainnet}</section>"
 
 /-! ## Method, proofs, source, venues, limits -/
 
@@ -398,7 +399,7 @@ def allSourceFiles : List (String × String × String) :=
    ("lean/Bound/Web/Api.lean", "Api.lean", "The public JSON API under /v1"),
    ("lean/Bound/Web/Devnet.lean", "Devnet.lean", "Reads BoundPerp on devnet, checks it against the model and compiles the transactions a wallet signs"),
    ("onchain/BoundLaunch.lean", "BoundLaunch.lean", "The on-chain program, compiled to sBPF by lean-svm"),
-   ("lean/Bound/Web/Coins.lean", "Coins.lean", "Reads every devnet coin, checks each trade with step and compiles the transaction a wallet signs"),
+   ("lean/Bound/Web/Coins.lean", "Coins.lean", "Reads every coin, checks each trade with step and compiles the transaction a wallet signs"),
    ("lean/Bound/Launchpads.lean", "Launchpads.lean", "Reads pump.fun, LaunchLab and Meteora DBC curves and judges them the same way"),
    ("lean/Bound/TxCheck.lean", "TxCheck.lean", "Reads the swap transaction Jupiter builds and checks it against the quote"),
    ("lean/Bound/Crypto.lean", "Crypto.lean", "SHA-256, base64 and program-derived addresses, proved off the curve"),
@@ -445,7 +446,7 @@ def venuesSection (pairs : Array Pair) : String :=
   "<div class='venue-list'><div class='venue-head'><span>Venue</span><span>Share of 24h volume</span><span>24h volume</span><span>Liquidity</span></div>" ++
   (if rows.isEmpty then "<div class='table-state'>Waiting for the feed</div>" else String.join rows) ++ "</div></section>"
 
-def limitsSection : String :=
+def limitsSection (mainnet : Bool := false) : String :=
   let perpRow := [("Perps", "Every promise is proven about the model in Perp.lean, and the perps page runs that model at live Pyth prices. Positions are paper: BoundPerp, the on-chain program, is tested against the model in LiteSVM and not deployed.")]
   let rows := [("Mint facts", "Read from a confirmed Solana account at inspection time."),
     ("Authority result", "Decided in Lean. A pass entails the three selected authority conditions."),
@@ -453,7 +454,7 @@ def limitsSection : String :=
     ("Market figures", "Reported by DEX Screener. They are current observations, not guarantees."),
     ("Coverage", "Recent indexed profiles and boosts, plus direct inspection of any valid mint address."),
     ("Swap transaction", "Lean reads the bytes of the transaction Jupiter builds: who signs, which programs run, how much SOL leaves. It does not execute the Jupiter program."),
-    ("Launchpad", "Every promise is proven about the model in Launch.lean. The Lean program on chain is tested against that model in LiteSVM and is not deployed to mainnet."),
+    ("Launchpad", "Every promise is proven about the model in Launch.lean. The Lean program on chain is tested against that model in LiteSVM" ++ (if mainnet then ", and nobody outside LeanPad has reviewed it." else " and is not deployed to mainnet.")),
     ("Trading", "A connected wallet can sign a Jupiter SOL-to-token buy after Lean approves a live quote and its transaction. No sells or automated orders.")]
   "<section class='content-section' id='limits'>" ++ sectionHead "What LeanPad checks, and what it does not" "The limits matter as much as the verdict" ++
   "<dl class='reality-list'>" ++ String.join ((rows ++ if perpsShown then perpRow else []).map fun (n, c) => s!"<div class='reality-row'><dt>{n}</dt><dd>{c}</dd></div>") ++ "</dl></section>"

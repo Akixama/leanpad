@@ -18,8 +18,13 @@ def devnetRpc : IO String := return (← IO.getEnv "BOUND_DEVNET_RPC").getD "htt
 def drpc (method : String) (params : Json) (ttl : Nat := 0) : IO Json := do
   rpcAt (← devnetRpc) method params ttl
 
-def explorerLink (kind key : String) (text : String := shortKey key) : String :=
-  s!"<a class='text-link mono' href='https://explorer.solana.com/{kind}/{key}?cluster=devnet' target='_blank' rel='noopener'>{esc text}</a>"
+def explorerLink (kind key : String) (text : String := shortKey key) (mainnet : Bool := false) : String :=
+  s!"<a class='text-link mono' href='https://explorer.solana.com/{kind}/{key}{if mainnet then "" else "?cluster=devnet"}' target='_blank' rel='noopener'>{esc text}</a>"
+
+/-- One RPC call: method, params and how long its answer may be reused. -/
+abbrev Rpc := String → Json → Nat → IO Json
+
+def devnetCall : Rpc := fun method params ttl => drpc method params ttl
 
 def upgradeableLoader : String := "BPFLoaderUpgradeab1e11111111111111111111111"
 
@@ -142,8 +147,8 @@ def checkPyth (a : Option Account) (feed : String) (now : Int) : Except String P
   (r, match r with | .ok p => p.oracle now | .error _ => ⟨0, 0, 0, now.toNat⟩)
 
 /-- Several accounts in one request, in the order asked, with the slot they were read at. -/
-def devnetAccounts (keys : Array String) (ttl : Nat := 0) : IO (Nat × Array (Option Account)) := do
-  let r ← drpc "getMultipleAccounts" (Json.arr #[Json.arr (keys.map Json.str), Json.mkObj [("encoding", "base64"), ("commitment", "confirmed")]]) ttl
+def devnetAccounts (keys : Array String) (ttl : Nat := 0) (call : Rpc := devnetCall) : IO (Nat × Array (Option Account)) := do
+  let r ← call "getMultipleAccounts" (Json.arr #[Json.arr (keys.map Json.str), Json.mkObj [("encoding", "base64"), ("commitment", "confirmed")]]) ttl
   let slot := ((r.getObjValD "context").getObjValAs? Nat "slot").toOption.getD 0
   let values := arr (r.getObjValD "value")
   return (slot, keys.mapIdx fun i _ => values[i]? >>= accountOf)
@@ -318,8 +323,8 @@ structure DevnetPrepared where
 
 initialize devnetPreparedRef : IO.Ref (Std.HashMap String DevnetPrepared) ← IO.mkRef {}
 
-def rentFor (space : Nat) : IO Nat := do
-  let r ← drpc "getMinimumBalanceForRentExemption" (Json.arr #[space]) 600000
+def rentFor (space : Nat) (call : Rpc := devnetCall) : IO Nat := do
+  let r ← call "getMinimumBalanceForRentExemption" (Json.arr #[space]) 600000
   return (natOf r).getD ((128 + space) * 6960)
 
 def parseAction (form : List (String × String)) : Except String PerpAction := do
@@ -414,7 +419,7 @@ structure PerpSent where
   signature : String
   status : String
 
-def executePerp (id signedB64 : String) (explain : String → String := programError) : IO PerpSent := do
+def executePerp (id signedB64 : String) (explain : String → String := programError) (call : Rpc := devnetCall) : IO PerpSent := do
   let some p := (← devnetPreparedRef.get)[id]? | throw <| IO.userError "Prepared transaction expired or was already sent"
   devnetPreparedRef.modify (·.erase id)
   if (← IO.monoMsNow) > p.expires then throw <| IO.userError "Prepared transaction expired; prepare it again"
@@ -422,13 +427,13 @@ def executePerp (id signedB64 : String) (explain : String → String := programE
   let some (sigs, message) := splitTransaction bytes | throw <| IO.userError "The wallet returned an unreadable transaction"
   if message != p.message then throw <| IO.userError "Signed transaction differs from the one Lean built"
   if (sigs[0]?.getD #[]).all (· == 0) then throw <| IO.userError "Wallet signature is missing"
-  let sent ← try drpc "sendTransaction" (Json.arr #[signedB64, Json.mkObj [("encoding", "base64"), ("preflightCommitment", "confirmed")]])
+  let sent ← try call "sendTransaction" (Json.arr #[signedB64, Json.mkObj [("encoding", "base64"), ("preflightCommitment", "confirmed")]]) 0
     catch e => throw <| IO.userError (explain (toString e))
   let signature := sent.getStr?.toOption.getD ""
   let mut status := "sent"
   for _ in [0:20] do
     IO.sleep 1000
-    let st ← drpc "getSignatureStatuses" (Json.arr #[Json.arr #[signature]])
+    let st ← call "getSignatureStatuses" (Json.arr #[Json.arr #[signature]]) 0
     let v := (arr (st.getObjValD "value"))[0]?.getD .null
     if v.isNull then continue
     if !(v.getObjValD "err").isNull then status := "failed"; break

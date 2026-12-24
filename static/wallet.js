@@ -75,13 +75,14 @@
     });
   }
 
-  // LeanPad coins on devnet: launch from the launch page; buy, sell, claim and migrate from a coin's page.
+  // LeanPad coins, on the network the page names: launch from the launch page; buy, sell, claim and migrate from a coin's page.
   for (const box of document.querySelectorAll('[data-coin]')) {
     const panel = box.querySelector('[data-coin-wallet]');
     const result = box.querySelector('[data-coin-result]');
     const error = box.querySelector('[data-coin-error]');
     const connectButton = box.querySelector('[data-coin-connect]');
     const fail = message => { error.textContent = message; error.hidden = false; };
+    const net = box.dataset.net, chain = 'solana:' + net;
     let prepared = null;
     const refresh = async () => {
       panel.innerHTML = (await post('/api/coin/wallet', { wallet: account.address, curve: box.dataset.curve || '' })).html;
@@ -94,10 +95,10 @@
       error.hidden = true; button.disabled = true;
       try {
         if (button.matches('[data-coin-connect]')) {
-          await connect('solana:devnet');
+          await connect(chain);
           await refresh();
         } else if (button.matches('[data-coin-action]')) {
-          if (!account) { await connect('solana:devnet'); await refresh(); }
+          if (!account) { await connect(chain); await refresh(); }
           const f = Object.fromEntries(new FormData(button.closest('form') || undefined));
           const d = await post('/api/coin/prepare', { ...f, action: button.dataset.coinAction, wallet: account.address,
             curve: box.dataset.curve || '' });
@@ -105,8 +106,8 @@
           prepared = d.approved ? { id: d.id, transaction: d.transaction } : null;
         } else if (prepared) {
           button.textContent = 'Waiting for wallet';
-          const signed = await sign(prepared.transaction, 'solana:devnet');
-          button.textContent = 'Sending to devnet';
+          const signed = await sign(prepared.transaction, chain);
+          button.textContent = 'Sending to ' + net;
           const d = await post('/api/coin/execute', { id: prepared.id, signed });
           prepared = null;
           result.innerHTML = d.html;

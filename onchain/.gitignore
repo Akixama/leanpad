@@ -4,3 +4,4 @@ build/*
 !build/report.json
 !build/perp_report.json
 .devnet-keys/
+.mainnet-keys/

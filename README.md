@@ -107,6 +107,18 @@ The same binary passes `onchain/check.sh`: 281 random steps in LiteSVM, and Lean
 
 It uses devnet-only keys in `onchain/.devnet-keys/`, which git ignores, or in `BOUND_DEVNET_KEYS`. `BOUND_DEVNET_RPC` sets the devnet RPC for the deployer and the server.
 
+### On mainnet
+
+The launch program is not on mainnet yet. The site and the deployer are ready for it, and stay on devnet until it is.
+
+```sh
+lean/.lake/build/bin/deploy mainnet <your wallet>
+```
+
+The command sends the file that passed on devnet, byte for byte, and refuses any other. It makes its own key in `onchain/.mainnet-keys/`, which git ignores, says how much SOL to send there (about 0.045) and asks before it spends it. Then it deploys, freezes the program, reads the bytes back and returns what is left to your wallet. If it stops halfway, run it again and it goes on from there. It was rehearsed end to end on devnet, including a run cut off in the middle.
+
+It writes `onchain/mainnet-launch.json`, and a site that finds that file moves its coins to mainnet. `BOUND_LAUNCH_NET=devnet` keeps them on devnet, and `BOUND_LAUNCH_RPC` names the RPC node. Until someone outside LeanPad has reviewed the program, the site says so on every coin page, asks for a ticked box before a launch or a buy, launches coins that graduate at 5 SOL or less, and refuses a buy that would leave a coin holding more than 10 SOL. Selling is never held back. The site enforces this limit, the program does not.
+
 ## Every launchpad, one set of rules
 
 DEX Screener reports no liquidity for a token still on a launchpad curve, so a liquidity rule alone would either block every new coin or let all of them through. LeanPad reads the curve itself:
@@ -136,7 +148,7 @@ A curve counts only if the launchpad's program owns both accounts and the pool t
 | `Web/Net.lean` | Solana RPC, DEX Screener and Jupiter over `curl`, with a short cache |
 | `Web/Desk.lean` | Token facts, the verdict under your rules, every curve in the feed, guarded buys, the launch check |
 | `Web/Pages.lean` | Every page, rendered as HTML |
-| `Web/Coins.lean` | Reads every devnet coin, checks each trade with `step` and compiles the transaction a wallet signs |
+| `Web/Coins.lean` | Reads every coin, checks each trade with `step` and compiles the transaction a wallet signs |
 | `Web/Api.lean` | The public JSON API under `/v1` |
 | `Serve.lean` | The server: routes, the rules cookie, static files |
 

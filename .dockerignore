@@ -5,3 +5,4 @@ onchain/test/target
 onchain/.devnet-keys
 fonts
 .git
+onchain/.mainnet-keys

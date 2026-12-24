@@ -17,8 +17,8 @@ def apiEndpoints : List (String × String × String) :=
    ("/v1/feed", "/v1/feed", "The newest Solana tokens LeanPad watches, with DEX Screener's market figures"),
    ("/v1/launchpads", "/v1/launchpads", "Every pump.fun, LaunchLab and Meteora curve in the feed, read and judged by Lean"),
    ("/v1/launch", "/v1/launch?virtualSol=30&graduationSol=80", "A launch's numbers checked, with a certificate the Lean kernel checked for them"),
-   ("/v1/coins", "/v1/coins", "Every coin launched on LeanPad's launch program on devnet, read from the chain"),
-   ("/v1/coin/:curve", "/v1/coin/26bNHiTCwe6ms6BsUWp5PCKexg5RcosCxE1yJPzQhciX", "One devnet coin: its curve, its price and its progress to graduation"),
+   ("/v1/coins", "/v1/coins", "Every coin launched on LeanPad's launch program, read from the chain"),
+   ("/v1/coin/:curve", "/v1/coin/26bNHiTCwe6ms6BsUWp5PCKexg5RcosCxE1yJPzQhciX", "One coin: its curve, its price and its progress to graduation"),
    ("/v1/proofs", "/v1/proofs", "Every theorem and the axioms it rests on"),
    ("/v1/onchain", "/v1/onchain", "The launch program's test report from LiteSVM")]
 

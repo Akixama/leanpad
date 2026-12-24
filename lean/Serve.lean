@@ -101,8 +101,8 @@ def home (rules : Rules) (q : List (String × String)) (path : String) : IO Out 
   let main := desk c pairs feedError query selected decisionR ++
     feedSection c pairs age feedError (get "find") (if (get "sort").isEmpty then "recent" else get "sort") (get "all" == "1") ++
     launchpadsSection curvesR ++
-    launchSection {} launchR auditR.toOption report ++ methodSection ++ proofsSection auditR ++ apiSection ++
-    sourceSection texts ++ venuesSection pairs ++ limitsSection
+    launchSection {} launchR auditR.toOption report (← onMainnet) ++ methodSection ++ proofsSection auditR ++ apiSection ++
+    sourceSection texts ++ venuesSection pairs ++ limitsSection (← onMainnet)
   return .page 200 (layout c "LeanPad · Lean checks the mint before your wallet signs" main)
 
 def launchPage (rules : Rules) (q : List (String × String)) (path : String) : IO Out := do
@@ -113,13 +113,13 @@ def launchPage (rules : Rules) (q : List (String × String)) (path : String) : I
   let shown := match result with | .ok r => r.input | .error _ => input
   let auditR ← attempt proofAudit
   let c ← ctxOf rules path true
-  let deployed := (← readLaunchDeployment).isSome
+  let dep ← readLaunchDeployment
   let main := "<div class='content-section back-row'><a class='text-link' href='/'>← LeanPad</a></div>" ++
-    launchSection shown result auditR.toOption (← onchainReport) ++
-    (match result with | .ok r => launchOnDevnet r deployed | .error _ => "")
+    launchSection shown result auditR.toOption (← onchainReport) (← onMainnet) ++
+    (match result with | .ok r => launchPanel r dep | .error _ => "")
   return .page 200 (layout c "LeanPad · Launch check" main (script := true))
 
-/-- Every coin on devnet, named from its launch memo. -/
+/-- Every coin on the launch program, named from its launch memo. -/
 def namedCoins : IO (Nat × List (Coin × (String × String))) := do
   let (slot, coins) ← listCoins (← launchDeployment)
   let named ← (coins.take 60).mapM fun c => do pure (c, ← coinNameOr c.key)
@@ -128,16 +128,16 @@ def namedCoins : IO (Nat × List (Coin × (String × String))) := do
 def coinsPage (rules : Rules) (path : String) : IO Out := do
   let listed ← attempt namedCoins
   let c ← ctxOf rules path true
-  return .page 200 (layout c "LeanPad · Coins on devnet" (coinsSection listed (← readLaunchDeployment)))
+  return .page 200 (layout c (if ← onMainnet then "LeanPad · Coins" else "LeanPad · Coins on devnet") (coinsSection listed (← readLaunchDeployment)))
 
 def coinPage (rules : Rules) (key : String) (path : String) : IO Out := do
   let c ← ctxOf rules path true
   let r ← attempt do
     let dep ← launchDeployment
     let coin ← readCoin dep key
-    let (slot, accts) ← devnetAccounts #[coin.mint, coin.curveAta, dep.programData]
+    let (slot, accts) ← devnetAccounts #[coin.mint, coin.curveAta, dep.programData] 0 launchCall
     let name ← coinNameOr key
-    pure (name, coinMain dep coin name slot (accts[0]?.join) (accts[1]?.join) (accts[2]?.join) (← rentFor 224))
+    pure (name, coinMain dep coin name slot (accts[0]?.join) (accts[1]?.join) (accts[2]?.join) (← rentFor 224 launchCall))
   match r with
   | .ok ((n, t), html) => return .page 200 (layout c s!"{esc t} · {esc n} · LeanPad" html (script := true))
   | .error e => return .page 404 (layout c "Coin · LeanPad" s!"<div class='content-section back-row'><a class='text-link' href='/coins'>← Coins</a></div><section class='content-section'><div class='panel table-state error'>{esc e}</div></section>")
@@ -253,7 +253,7 @@ def apiRoute (segments : List String) (q : List (String × String)) : IO Out := 
   | ["coins"] =>
     return apiOut (← attempt do
       let (slot, coins) ← namedCoins
-      pure (Json.mkObj [("cluster", "devnet"), ("program", (← launchDeployment).program), ("slot", slot),
+      pure (Json.mkObj [("cluster", (← launchDeployment).net), ("program", (← launchDeployment).program), ("slot", slot),
         ("coins", Json.arr (coins.toArray.map fun (c, n) => coinJson c n))]))
   | ["coin", curve] =>
     unless validMint curve do return apiOut (.error "Not a valid Solana address") 400

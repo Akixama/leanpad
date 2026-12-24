@@ -2,7 +2,7 @@ import Bound.Web.Coins
 import Bound.Sign
 
 /-!
-# LeanPad's devnet deployer
+# LeanPad's deployer
 
 Deploys `onchain/build/bound_perp.so` to Solana devnet with the upgradeable loader, then opens one
 market on it. With `launch`, deploys `onchain/build/bound_launch.so` instead and runs a test coin
@@ -19,7 +19,14 @@ gives. Everything is Lean: the keys, the transactions, the signatures and the ch
 can change the program again, and reads ProgramData back to confirm it. `BOUND_LAUNCH_PROGRAM` names
 the program's key file (default `bound_launch-program`); a new name deploys a new program.
 
-Run it from the repository root. Its keys are devnet-only, in the Solana CLI's format. They live in
+  lean/.lake/build/bin/deploy mainnet <your wallet>
+
+`mainnet` puts the launch program that passed on devnet, byte for byte, on Solana mainnet, freezes it,
+reads it back, sends what is left to your wallet and writes `onchain/mainnet-launch.json`, which turns the
+site's coins to mainnet. It spends real SOL from a key it makes for this alone, in `onchain/.mainnet-keys/`
+(or `$BOUND_MAINNET_KEYS`), and asks before it does. If it stops halfway, run it again: it goes on from there.
+
+Run it from the repository root. The devnet keys are devnet-only, in the Solana CLI's format. They live in
 `$BOUND_DEVNET_KEYS`, or else in `onchain/.devnet-keys/`, which git ignores. A program that is deployed
 is not deployed again, and a market that exists is not made again. What it made goes to `onchain/devnet.json`.
 
@@ -58,7 +65,11 @@ def newKey : IO Key := do
   let seed := (← IO.getRandomBytes 32).data
   return ⟨seed, edPublic seed⟩
 
+/-- Set by `mainnet`: every call goes to `BOUND_RPC`, mainnet by default, and the SOL is real. -/
+initialize realRef : IO.Ref Bool ← IO.mkRef false
+
 def keysDir : IO System.FilePath := do
+  if ← realRef.get then return (← IO.getEnv "BOUND_MAINNET_KEYS").getD "onchain/.mainnet-keys"
   match ← IO.getEnv "BOUND_DEVNET_KEYS" with
   | some d => if d.isEmpty then pure "onchain/.devnet-keys" else pure d
   | none => pure "onchain/.devnet-keys"
@@ -80,15 +91,16 @@ def keypair (name : String) : IO Key := do
   IO.FS.writeFile path (toJson ((k.seed ++ k.pub).toList.map (·.toNat))).compress
   return k
 
-/-! ## Devnet -/
+/-! ## The network -/
+
 
 def transient (e : IO.Error) : Bool :=
   let m := toString e
-  m.startsWith "Could not reach" || (m.splitOn "Upstream returned").length > 1 || (m.splitOn "not JSON").length > 1
+  m.startsWith "Could not reach" || (m.splitOn "Upstream returned").length > 1 || (m.splitOn "not JSON").length > 1 || (m.splitOn " returned 429").length > 1 || (m.splitOn " returned 50").length > 1
 
 /-- One RPC call, tried again when the network, not the node, failed. -/
 partial def call (method : String) (params : Json) (attempt : Nat := 0) : IO Json := do
-  try drpc method params
+  try if ← realRef.get then rpc method params else drpc method params
   catch e =>
     if attempt < 3 && transient e then
       IO.sleep (2000 * (attempt + 1)).toUInt32
@@ -108,7 +120,7 @@ def accountInfo (key : String) : IO Json := do
   return r.getObjValD "value"
 
 def accountData (key : String) : IO (Array UInt8) := do
-  let some a := accountOf (← accountInfo key) | throw <| IO.userError s!"{key} does not exist on devnet"
+  let some a := accountOf (← accountInfo key) | throw <| IO.userError s!"{key} does not exist"
   return a.data
 
 def confirm (sig : String) : IO Unit := do
@@ -122,11 +134,16 @@ def confirm (sig : String) : IO Unit := do
     IO.sleep 800
   throw <| IO.userError s!"{sig} was not confirmed in time"
 
+/-- 50,000 micro-lamports a unit, so a mainnet block takes the transaction soon. -/
+def priorityPrice : IO Ix := do
+  return { program := ← keyOf computeBudgetProgram, accounts := [], data := #[3] ++ leBytes 50000 8 }
+
 /-- Compile, sign, send and confirm one transaction. The first key pays; every signer the message names
     must be among `keys`. -/
-def send (keys : List Key) (ixs : List Ix) : IO String := do
+def send (keys : List Key) (ixs : List Ix) (tip : Bool := true) : IO String := do
+  let ixs ← if tip && (← realRef.get) then pure ((← priorityPrice) :: ixs) else pure ixs
   let bh ← call "getLatestBlockhash" (Json.arr #[Json.mkObj [("commitment", "confirmed")]])
-  let some hash := base58Decode32 (str (bh.getObjValD "value") "blockhash") | throw <| IO.userError "Devnet returned no blockhash"
+  let some hash := base58Decode32 (str (bh.getObjValD "value") "blockhash") | throw <| IO.userError "Solana returned no blockhash"
   let some payer := keys.head? | throw <| IO.userError "No payer"
   let msg := compileMessage payer.pub ixs hash
   let some m := parseMessage msg | throw <| IO.userError "Lean could not read back the message it compiled"
@@ -199,7 +216,7 @@ def verifyProgram (program : Key) (programData : Pubkey) (so : Array UInt8) : IO
     IO.eprintln "The program account is not executable"; return false
   let onChain ← accountData (base58Encode programData)
   unless onChain.extract 45 (45 + so.size) == so do
-    IO.eprintln "The program on devnet is not the file that was deployed"; return false
+    IO.eprintln "The program on chain is not the file that was deployed"; return false
   return true
 
 /-! ## BoundLaunch: the program and a test coin's whole life -/
@@ -337,6 +354,116 @@ def launchMain (freeze : Bool) : IO UInt32 := do
   say "wrote onchain/devnet-launch.json"
   return 0
 
+/-! ## Mainnet -/
+
+def mainnetGenesis : String := "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+
+/-- What this site lets one coin hold until someone outside has reviewed the program. -/
+def firstLimit : Nat := 10000000000
+
+/-- Send again when a transaction is dropped. Only for one that is harmless to repeat. -/
+def sendAgain (keys : List Key) (ixs : List Ix) : Nat → IO String
+  | 0 => send keys ixs
+  | n + 1 => do try send keys ixs catch _ => sendAgain keys ixs n
+
+/-- Deploy so through a buffer whose key is kept on disk, so a run that stops halfway goes on from
+    the bytes already written and no SOL is left behind. The program gets no room to grow: it is frozen next. -/
+def deployKept (payer program : Key) (programData : Pubkey) (so : Array UInt8) : IO String := do
+  let me := payer.pub
+  let ldr ← keyOf loader
+  let buffer ← keypair "launch-buffer"
+  if (← accountInfo buffer.address).isNull then
+    let space := 37 + so.size
+    let initBuffer : Ix := { program := ldr, accounts := [metaW buffer.pub, metaR me], data := leBytes 0 4 }
+    let _ ← send [payer, buffer] [← createAccount me buffer.pub (← rent space) space ldr, initBuffer]
+  say s!"buffer {buffer.address}"
+  let stdout ← IO.getStdout
+  let written ← accountData buffer.address
+  unless written.size == 37 + so.size do throw <| IO.userError "The buffer is not the size of this program"
+  for n in [0:(so.size + chunk - 1) / chunk] do
+    let part := so.extract (n * chunk) (n * chunk + chunk)
+    if written.extract (37 + n * chunk) (37 + n * chunk + part.size) != part then
+      let write : Ix := { program := ldr, accounts := [metaW buffer.pub, signerW me], data := leBytes 1 4 ++ leBytes (n * chunk) 4 ++ leBytes part.size 8 ++ part }
+      let _ ← sendAgain [payer] [write] 4
+    stdout.putStr s!"\rwrote {n * chunk + part.size} of {so.size} bytes"
+    stdout.flush
+  say ""
+  unless (← accountData buffer.address).extract 37 (37 + so.size) == so do
+    throw <| IO.userError "The buffer does not hold the program yet. Run this again"
+  let sysvars := [metaR (← keyOf rentSysvar), metaR (← keyOf clockSysvar), metaR (← keyOf systemProgram)]
+  let accounts := [signerW me, metaW programData, metaW program.pub, metaW buffer.pub] ++ sysvars ++ [signerW me]
+  let deploy : Ix := { program := ldr, accounts := accounts, data := leBytes 2 4 ++ leBytes so.size 8 }
+  let tx ← send [payer, program] [← computeLimit 400000, ← createAccount me program.pub (← rent 36) 36 ldr, deploy]
+  say s!"deployed ({tx})"
+  return tx
+
+def mainnetMain (home : Option String) : IO UInt32 := do
+  realRef.set true
+  -- A rehearsal runs every step against another cluster, named by BOUND_RPC.
+  let rehearsal := (← IO.getEnv "BOUND_REHEARSAL") == some "1"
+  let genesis := (← call "getGenesisHash" (Json.arr #[])).getStr?.toOption.getD ""
+  if rehearsal == (genesis == mainnetGenesis) then
+    IO.eprintln (if rehearsal then "A rehearsal must not run on mainnet: set BOUND_RPC to another cluster" else "BOUND_RPC is not a mainnet node"); return 1
+  if let some h := home then
+    if (base58Decode32 h).isNone then IO.eprintln s!"{h} is not a Solana address"; return 1
+  let soPath : System.FilePath := "onchain/build/bound_launch.so"
+  unless ← soPath.pathExists do
+    IO.eprintln "onchain/build/bound_launch.so is missing: run onchain/check.sh from the repository root first"; return 1
+  let so := (← IO.FS.readBinFile soPath).data
+  let tested := (Json.parse (← IO.FS.readFile "onchain/devnet-launch.json")).toOption.getD Json.null
+  unless str tested "soSha256" == toHex (sha256 so) && tested.getObjValD "frozen" == Json.bool true && (arr (tested.getObjValD "testRun")).size > 0 do
+    IO.eprintln "build/bound_launch.so is not the program whose test coin passed on devnet"; return 1
+  let payer ← keypair "deployer"
+  let program ← keypair "bound_launch-program"
+  let ldr ← keyOf loader
+  let some (programData, _) := findProgramAddress [program.pub] ldr | throw <| IO.userError "No ProgramData address"
+  let lamports ← balance payer.address
+  say s!"network   {if rehearsal then "REHEARSAL, not mainnet" else "Solana mainnet, real SOL"}"
+  say s!"deployer  {payer.address}, {decimal lamports 9 5} SOL"
+  say s!"program   {program.address}"
+  let there := !(← accountInfo program.address).isNull
+  let mut deployTx := ""
+  let mut freezeTx := ""
+  let done ← if there then pure (← upgradeAuthority programData).isNone else pure false
+  if !done then
+    if !there then
+      let started := !(← accountInfo (← keypair "launch-buffer").address).isNull
+      let hold ← rent (45 + so.size)
+      let need := (if started then 0 else hold) + (← rent 36) + 1500000
+      if lamports < need then
+        say s!"\nSend {decimal (need + 999999) 9 3} SOL or a little more to\n\n  {payer.address}\n\nfrom your wallet, then run this again. What is left comes back to {home.getD "the wallet you name after mainnet"}."
+        return 2
+      say s!"\nThis deploys the {so.size} byte launch program and freezes it for good. It costs about {decimal ((← rent (45 + so.size)) + (← rent 36)) 9 3} SOL, and that SOL cannot be taken back out."
+    else say "\nThe program is deployed. This freezes it for good."
+    IO.print "Type deploy to go on: "
+    (← IO.getStdout).flush
+    let answer := (← (← IO.getStdin).getLine).trimAscii.toString
+    unless answer == "deploy" do say "Stopped. Nothing was sent."; return 3
+    if !there then deployTx ← deployKept payer program programData so
+    unless ← verifyProgram program programData so do return 1
+    say "on chain: executable, and its bytes are build/bound_launch.so"
+    freezeTx ← freezeProgram payer programData
+    say s!"froze the program ({freezeTx})"
+  unless ← verifyProgram program programData so do return 1
+  unless (← upgradeAuthority programData).isNone do IO.eprintln "The program is not frozen. Run this again"; return 1
+  say "on chain: the program that passed on devnet, frozen"
+  let path ← mainnetRecord
+  let old ← if ← path.pathExists then pure ((Json.parse (← IO.FS.readFile path)).toOption.getD Json.null) else pure Json.null
+  let keep (k fresh : String) : Json := if fresh.isEmpty then old.getObjValD k else fresh
+  let record : List (String × Json) := [("cluster", if rehearsal then "rehearsal" else "mainnet"), ("programId", program.address), ("programData", base58Encode programData),
+    ("upgradeAuthority", Json.null), ("frozen", true), ("reviewed", false), ("limitLamports", firstLimit),
+    ("freezeTx", keep "freezeTx" freezeTx), ("certified", tested.getObjValD "certified"), ("leanSvm", tested.getObjValD "leanSvm"),
+    ("soSha256", toHex (sha256 so)), ("soBytes", so.size), ("deployTx", keep "deployTx" deployTx)]
+  IO.FS.writeFile path (jsonObject record ++ "\n")
+  say s!"wrote {path}"
+  if let some h := home then
+    let left ← balance payer.address
+    if left > 5000 then
+      let back : Ix := { program := ← keyOf systemProgram, accounts := [signerW payer.pub, metaW (← keyOf h)], data := leBytes 2 4 ++ leBytes (left - 5000) 8 }
+      let tx ← send [payer] [back] (tip := false)
+      say s!"sent {decimal (left - 5000) 9 5} SOL back to {h} ({tx})"
+  return 0
+
 /-! ## The run -/
 
 def perpMain : IO UInt32 := do
@@ -414,4 +541,6 @@ def main (args : List String) : IO UInt32 :=
   match args with
   | ["launch"] => launchMain false
   | ["launch", "freeze"] => launchMain true
+  | ["mainnet"] => mainnetMain none
+  | ["mainnet", home] => mainnetMain (some home)
   | _ => perpMain
