@@ -71,7 +71,7 @@ A coin has two phases. On the curve it trades against virtual reserves until the
 
 The Launch section lets anyone state a coin. The server writes its `Certificate.lean`, Lean checks it, and the page shows each condition and the axioms the proof rests on: `propext`, `Classical.choice` and `Quot.sound`, Lean's standard three. For the default launch Lean also previews the pool: 162 buys of 0.5 SOL graduate it at 80.19 SOL, and migration opens the pool with 80.19 SOL against 212.6 M tokens at the curve's last price, burning 79.5 M.
 
-`onchain/BoundLaunch.lean` is the program: Launch, Buy, Sell, Claim and Migrate. A launch checks all twelve `Valid` conditions and accepts only a plain SPL mint with no freeze authority, whose mint authority is the curve's PDA and whose supply is zero. It mints the curve supply and pool reserve once and revokes the mint authority in the same instruction. Migrate takes no signer, burns the surplus with a PDA-signed SPL `Burn`, and reads what the program holds from its own state, so tokens sent to its account change nothing. lean-svm compiles it to a 15,376-byte sBPF program.
+`onchain/BoundLaunch.lean` is the program: Launch, Buy, Sell, Claim and Migrate. A launch checks all twelve `Valid` conditions and accepts only a plain SPL mint with no freeze authority, whose mint authority is the curve's PDA and whose supply is zero. It mints the curve supply and pool reserve once and revokes the mint authority in the same instruction. Migrate takes no signer, burns the surplus with a PDA-signed SPL `Burn`, and reads what the program holds from its own state, so tokens sent to its account change nothing. lean-svm compiles it to a 19,352-byte sBPF program.
 
 `onchain/test` runs it in LiteSVM against the real SPL Token program:
 - It refuses five bad launches.
@@ -80,14 +80,14 @@ The Launch section lets anyone state a coin. The server writes its `Certificate.
 - A stranger migrates it. The test checks the pool against the model, the mint's supply against the burn, and that a second migration fails.
 - It runs 160 more random steps in the pool.
 
-`onchain/CheckTrace.lean` replays every instruction through `Bound.Launch.step` and writes the report the site shows. Last run: 286 instructions (226 ran, 60 refused, 162 after migration), every one matching the model. Compute: launch 4,935 CU, buy at most 3,121, sell at most 1,801, migrate 1,716.
+`onchain/CheckTrace.lean` replays every instruction through `Bound.Launch.step` and writes the report the site shows. Last run: 286 instructions (226 ran, 60 refused, 162 after migration), every one matching the model. Compute: launch 5,040 CU, buy at most 3,196, sell at most 1,854, migrate 1,759.
 
 ### On devnet
 
-BoundLaunch is deployed on Solana devnet as [`94UTWqJdy9yPFuMtXguLYYBy2V5UHGKo9C5u4F2KNzDt`](https://explorer.solana.com/address/94UTWqJdy9yPFuMtXguLYYBy2V5UHGKo9C5u4F2KNzDt?cluster=devnet). Anyone can launch and trade coins on it from the site, with free devnet SOL.
+BoundLaunch is deployed on Solana devnet as [`GEjbaeg1nourcgo2FQ4G89YgUC5P3xcJkWBpp4gfNwaT`](https://explorer.solana.com/address/GEjbaeg1nourcgo2FQ4G89YgUC5P3xcJkWBpp4gfNwaT?cluster=devnet). Anyone can launch and trade coins on it from the site, with free devnet SOL.
 
-- **Compiled with `lean-svm build --certify`** at lean-svm `11988d8`. lean-svm checks its own work on this program: the lowered code is well formed, all 155 optimizer steps are validated, register allocation and code generation refine the optimized program, and no unverified peephole rewrite runs. The binary is 16,392 bytes, sha256 `64350ae8…09bd`. What this does not cover: lean-svm's translation from Lean to its IR and its ELF writer are still trusted, and BoundLaunch has no end-to-end theorem tying the bytes to `Bound.Launch.step`. That link is tested instead, below.
-- **Frozen.** After the test coin passed, the deployer set the upgrade authority to none ([transaction](https://explorer.solana.com/tx/5TfycjpaNYQA8ikwEohNi69U57T62vmzgwDkezKyp4KP3yY27AKhVPxsBWsnFYBjgtniXnxYHgG5FeDKDJ6cKKU8?cluster=devnet)). Nobody, including LeanPad, can change the program. Every coin page reads ProgramData again and shows it.
+- **Compiled with `lean-svm build --certify`** at lean-svm `a57654c`. lean-svm checks its own work on this program: its translation from Lean's compiled form of the source to its own IR is validated, all 57 optimizer steps are validated, register allocation and code generation refine the optimized program, and no unverified peephole rewrite runs. The binary is 19,352 bytes, sha256 `9fcb9d18…39fe`. What this does not cover: lean-svm's separate read-bounds check, which looks for a proof that no read passes the end of an account's data, finds no certificate for this program, and BoundLaunch has no end-to-end theorem tying the bytes to `Bound.Launch.step`. The program checks every account's size before it reads its data, and the link to `step` is tested instead, below.
+- **Frozen.** After the test coin passed, the deployer set the upgrade authority to none ([transaction](https://explorer.solana.com/tx/2LjinXSm3UCAQccE4ddHncUC6MChQe3J2kYojCAnvu7nEkoRX3pGBYXpyJnkdhYwhnR9uGGMkYDDjCxuUuC8Nzkk?cluster=devnet)). Nobody, including LeanPad, can change the program. Every coin page reads ProgramData again and shows it.
 
 On the site:
 
@@ -115,7 +115,7 @@ The launch program is not on mainnet yet. The site and the deployer are ready fo
 lean/.lake/build/bin/deploy mainnet <your wallet>
 ```
 
-The command sends the file that passed on devnet, byte for byte, and refuses any other. It makes its own key in `onchain/.mainnet-keys/`, which git ignores, says how much SOL to send there (about 0.045) and asks before it spends it. Then it deploys, freezes the program, reads the bytes back and returns what is left to your wallet. If it stops halfway, run it again and it goes on from there. It was rehearsed end to end on devnet, including a run cut off in the middle.
+The command sends the file that passed on devnet, byte for byte, and refuses any other. It makes its own key in `onchain/.mainnet-keys/`, which git ignores, says how much SOL to send there (about 0.053) and asks before it spends it. Then it deploys, freezes the program, reads the bytes back and returns what is left to your wallet. If it stops halfway, run it again and it goes on from there. It was rehearsed end to end on devnet, including a run cut off in the middle.
 
 It writes `onchain/mainnet-launch.json`, and a site that finds that file moves its coins to mainnet. `BOUND_LAUNCH_NET=devnet` keeps them on devnet, and `BOUND_LAUNCH_RPC` names the RPC node. Until someone outside LeanPad has reviewed the program, the site says so on every coin page, asks for a ticked box before a launch or a buy, launches coins that graduate at 5 SOL or less, and refuses a buy that would leave a coin holding more than 10 SOL. Selling is never held back. The site enforces this limit, the program does not.
 

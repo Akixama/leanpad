@@ -4,7 +4,7 @@ defaultTargets = ["BoundLaunch", "BoundPerp"]
 
 # lean-svm compiles Lean to Solana sBPF. Clone it here first:
 #   git clone https://github.com/aeyakovenko/lean-svm vendor/lean-svm
-#   git -C vendor/lean-svm checkout 11988d8bf2aaf9f881dd63402f4e4bd4a5beb99c
+#   git -C vendor/lean-svm checkout a57654cc06e79de167c3a4e527a3f0d3c713f665
 [[require]]
 name = "lean-svm"
 path = "vendor/lean-svm"

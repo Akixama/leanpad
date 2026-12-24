@@ -1,15 +1,15 @@
 {
   "cluster": "devnet",
-  "programId": "94UTWqJdy9yPFuMtXguLYYBy2V5UHGKo9C5u4F2KNzDt",
-  "programData": "8adJKZ8CoThgwU6yBmzZzBiFDL6sdJxhsXMNhjPz5FXz",
+  "programId": "GEjbaeg1nourcgo2FQ4G89YgUC5P3xcJkWBpp4gfNwaT",
+  "programData": "EnBMqh7NsYNfXZcFJRuw566ysiwAbZGnEocuR1AbE8QZ",
   "upgradeAuthority": null,
   "frozen": true,
-  "freezeTx": "5TfycjpaNYQA8ikwEohNi69U57T62vmzgwDkezKyp4KP3yY27AKhVPxsBWsnFYBjgtniXnxYHgG5FeDKDJ6cKKU8",
+  "freezeTx": "2LjinXSm3UCAQccE4ddHncUC6MChQe3J2kYojCAnvu7nEkoRX3pGBYXpyJnkdhYwhnR9uGGMkYDDjCxuUuC8Nzkk",
   "certified": true,
-  "leanSvm": "11988d8",
-  "soSha256": "64350ae8adf701dd3ca094964f153f70674d9250c9206a44eaf83187d96409bd",
-  "soBytes": 16392,
-  "deployTx": "3bYhv1GTuJX6TfRuqmaKL8GhFCTA6mwBJrLVtm7Mv6h8pQZuqJDvz48VxXGfnDAvaN7xFJj9dhanPCTmD2mszHqR",
-  "testCoin": "FB2W5M7MZPfTs31tM3bAq8uYo6L4FFQnKaodhxycVngJ",
-  "testRun": [{"step":"launch","tx":"2yoSgcMdmDwjH58jEjPByBhxeayG6zH88BPWtmdgYMUMqVVBoU4VHTFL2kAcvrg8dRAvrXUrnUn3yUPc7qxTHvh5"}, {"step":"buy","tx":"2mTMsdbJDcA5YBCKu2ZCjieZSm9wFfT9cUu2p4j2JLb6Ey6HV8jDWdbJn6RN5jz4N1zH1g59jVjCydevFLLgXrBW"}, {"step":"sell","tx":"4u5A4RCq8r8QS97WfSPX8w6mH7fKRd6JMHb2nKeHWyi7bpzkbgYLp78Ku6cAsrEYPyaMzNjPJCtWfWyfeB42Grye"}, {"step":"buy","tx":"2ZHwYci8wbsFbVQyQsVtH4gBiCSyyo1TRRSBGuPmReFroLeUQcJjr685LXL2NC52yV8M3dmQwsNJzJmt3k1XU3JF"}, {"step":"migrate","tx":"2FMF4JraNbrESR3SxGdshTWhU68fhiSykKQhQXGuEr1D4xF8Wu5SctU1yoGEEjBCxpi1fPLCkbkbgSCqPUktXoJw"}, {"step":"buy","tx":"4LprFf2Fm1SjgJkP15TDqKPgqfwq37LxMzheBj8BGUBS8C7MnZtMp2QmTh5hQSAM9L5TixokaxRFaJBBLfN9PsNf"}, {"step":"claim","tx":"5tJRjbfKySjYBUu6eu52qGB3vyz5N5tUgPgMpzwajqzA7kwgosZKwQo3HQZoKRUynJaV8F6SRqxR1L7dy1zFNQqW"}]
+  "leanSvm": "a57654c",
+  "soSha256": "9fcb9d18a56bf817c3a86d16d3b31c193d86199edbae826e3612aa8887ba39fe",
+  "soBytes": 19352,
+  "deployTx": "4bRWmwM5SsH9b7ztNhqDqwrBC1XMXJVW95DzNF2emSeCCX8oqay6tX7L3H65cvzP7zi7orGKQssT6WdJdantbSRx",
+  "testCoin": "DmvfL1WtAxbrhd58wrr7e5QfVrXcCH2piZSsqaWqgJDe",
+  "testRun": [{"step":"launch","tx":"5tGUQ9Ud4BakiqNUgDWBVLTWGg9ft8WDb5kBYwZSMUfeTgjP5S2egtmwCLQzf8UBicdkLVVuZ6s5rAh6FiSP1Dzu"}, {"step":"buy","tx":"3ETiJR8yMnPfCs1raLTaQ8SoJz3V7xNcDjjSJcaC71Ajpdy47GHJZs8t5Sx85Wyrrv9JexxsSj5pCV9V12KqXtA"}, {"step":"sell","tx":"4JsCW1JyYspuejJ8N2BrvLPn6BVJeMragh1eiRQdVKsVP1Tho3Y4P4aqafwnYtHkqsMr5DUwkd2oa4uJ5thj2Ymd"}, {"step":"buy","tx":"2i1keXrQSukztQDkYcyPfJdkpYiMfcm9WuuD61xWTcvVJnhgNhqE3XhqkbzRg14zHgkswMAh2u2LgZskmSiV5Nyg"}, {"step":"migrate","tx":"4qQWJa9vrdDANNw8NpCuinb8MusGg9aLgVtxk4uVcDx4ExfPY4RV77PsE74To5ekSkF92sDGszKAVr2ueBuczjGf"}, {"step":"buy","tx":"4gK2kxAiA5Ee13Vxso75nhTSx1p9r4w831tHdT4hf8qUudJuRQa7PENfCjVJ74Y5epgnYu2pPijyLFcoTWPp9uGX"}, {"step":"claim","tx":"2AiT5G3QVW4oKGATMowWbN3fdTi5guMaxE3gUJTa3XLWD9faDszkVdzqn2aGb2j6585tCT94QSNo7mRD9gqxoSAY"}]
 }

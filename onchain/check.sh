@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p build
 # The compiler the program on chain was built with. Another version writes other bytes.
-pin=11988d8
+pin=a57654c
 at="$(git -C vendor/lean-svm rev-parse HEAD)"
 case "$at" in "$pin"*) ;; *) echo "vendor/lean-svm is at $at, not $pin: run git checkout $pin there and build it" >&2; exit 1;; esac
 lake build BoundLaunch BoundPerp
