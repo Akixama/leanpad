@@ -10,6 +10,10 @@
 //! 5. A stranger migrates it. The pool keeps the real SOL and the tokens that price it at the curve's
 //!    last price, and the rest is burned. A second migration is refused.
 //! 6. Random trading in the pool, checked against the model the same way.
+//!
+//! With `attack` it sends broken inputs along the way instead of writing the trace (`attack.rs`).
+
+mod attack;
 
 use {
     litesvm::LiteSVM,
@@ -265,6 +269,36 @@ impl Env {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn launch_ix(
+        &self,
+        creator: &Keypair,
+        curve: Address,
+        pda: Address,
+        bump: u8,
+        mint: Address,
+        curve_ata: Address,
+        fee_bps: u64,
+        pool: u64,
+    ) -> Instruction {
+        let mut data = vec![0u8, bump];
+        for v in [V_SOL, V_TOK, SUPPLY, fee_bps, GRAD_SOL, pool] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        Instruction {
+            program_id: self.program_id,
+            accounts: vec![
+                AccountMeta::new(creator.pubkey(), true),
+                AccountMeta::new(curve, false),
+                AccountMeta::new_readonly(pda, false),
+                AccountMeta::new(mint, false),
+                AccountMeta::new(curve_ata, false),
+                AccountMeta::new_readonly(SPL_TOKEN_ID, false),
+            ],
+            data,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn launch(
         &mut self,
         creator: &Keypair,
@@ -276,28 +310,25 @@ impl Env {
         fee_bps: u64,
         pool: u64,
     ) -> Result<u64, String> {
-        let mut data = vec![0u8, bump];
-        for v in [V_SOL, V_TOK, SUPPLY, fee_bps, GRAD_SOL, pool] {
-            data.extend_from_slice(&v.to_le_bytes());
-        }
-        let ix = Instruction {
-            program_id: self.program_id,
-            accounts: vec![
-                AccountMeta::new(creator.pubkey(), true),
-                AccountMeta::new(curve, false),
-                AccountMeta::new_readonly(pda, false),
-                AccountMeta::new(mint, false),
-                AccountMeta::new(curve_ata, false),
-                AccountMeta::new_readonly(SPL_TOKEN_ID, false),
-            ],
-            data,
-        };
+        let ix = self.launch_ix(creator, curve, pda, bump, mint, curve_ata, fee_bps, pool);
         let payer = self.payer.insecure_clone();
         send(&mut self.svm, &payer, &[creator], ix)
     }
 }
 
 fn main() {
+    if std::env::args().any(|a| a == "attack") {
+        let mut tally = attack::Tally::default();
+        for seed in 1..=20 {
+            run(seed * 11, Some(&mut tally));
+        }
+        tally.report();
+    } else {
+        run(0xB0D5_1A0C, None);
+    }
+}
+
+fn run(seed: u64, mut attacks: Option<&mut attack::Tally>) {
     let so = std::fs::read(build_dir().join("bound_launch.so")).expect("build/bound_launch.so: build it first");
     let mut env = Env { svm: LiteSVM::new(), payer: Keypair::new(), program_id: Address::new_unique() };
     env.svm.add_program(env.program_id, &so).expect("load bound_launch.so");
@@ -351,6 +382,11 @@ fn main() {
     let (curve, pda, bump) = env.new_curve();
     let mint = create_mint(&mut env.svm, &payer, pda, None);
     let curve_ata = create_token_account(&mut env.svm, &payer, mint, pda);
+    if let Some(tally) = attacks.as_deref_mut() {
+        let ix = env.launch_ix(&creator, curve, pda, bump, mint, curve_ata, FEE_BPS, POOL);
+        let target = attack::Target { svm: &env.svm, payer: &payer, curve, curve_ata };
+        target.attack(&[("launch", ix, creator.insecure_clone())], &mut Lcg(seed), tally);
+    }
     let cu_launch = env.launch(&creator, curve, pda, bump, mint, curve_ata, FEE_BPS, POOL).expect("launch");
     {
         let m = env.svm.get_account(&mint).unwrap().data;
@@ -431,7 +467,8 @@ fn main() {
     let mut trace = String::new();
     writeln!(trace, "launch {V_SOL} {V_TOK} {SUPPLY} {POOL} {FEE_BPS} {GRAD_SOL}").unwrap();
     let mut model = State::start();
-    let mut rng = Lcg(0xB0D5_1A0C);
+    let mut rng = Lcg(seed);
+    let mut attack_rng = Lcg(seed ^ 0x5EED);
     let (mut buys, mut sells, mut claims, mut refused) = (0, 0, 0, 0);
     let (mut cu_buy, mut cu_sell) = (0u64, 0u64);
     let mut step = 0;
@@ -489,10 +526,32 @@ fn main() {
         }};
     }
 
+    macro_rules! attack {
+        () => {
+            if let Some(tally) = attacks.as_deref_mut() {
+                // The trader with the most tokens, so a sell has something to sell
+                let i = (0..traders.len()).max_by_key(|i| token_balance(&env.svm, &atas[*i])).unwrap();
+                let who = &traders[i];
+                let half = (token_balance(&env.svm, &atas[i]) / 2).max(1);
+                let bases = [
+                    ("buy", buy_ix(&who.pubkey(), &atas[i], 50_000_000, 0), who.insecure_clone()),
+                    ("sell", sell_ix(&who.pubkey(), &atas[i], half, 0), who.insecure_clone()),
+                    ("claim", claim_ix(&creator.pubkey()), creator.insecure_clone()),
+                    ("migrate", migrate_ix(), who.insecure_clone()),
+                ];
+                attack::Target { svm: &env.svm, payer: &payer, curve, curve_ata }.attack(&bases, &mut attack_rng, tally);
+            }
+        };
+    }
+
     // 3. Random trading on the curve
     while !model.complete && step < 600 {
         random_step!();
+        if step == 20 {
+            attack!();
+        }
     }
+    attack!();
     assert!(model.complete, "the curve should graduate within the run");
     passed += 1;
 
@@ -534,11 +593,17 @@ fn main() {
     while pool_steps < 160 {
         pool_steps += 1;
         random_step!();
+        if pool_steps == 80 {
+            attack!();
+        }
     }
     assert!(model.migrated && model.real_sol > 0 && model.v_tok > 0, "the pool never drains");
     assert_eq!(model.v_sol, model.real_sol, "the pool trades on real reserves");
     passed += 1;
 
+    if attacks.is_some() {
+        return;
+    }
     std::fs::write(build_dir().join("trace.txt"), &trace).unwrap();
     let report = format!(
         "{{\"soBytes\":{},\"checks\":{passed},\"refusedLaunches\":5,\"steps\":{step},\"poolSteps\":{pool_steps},\"buys\":{buys},\"sells\":{sells},\"claims\":{claims},\"refused\":{refused},\"graduatedRealSol\":\"{}\",\"poolSol\":\"{pool_sol}\",\"poolTokens\":\"{pool_tok}\",\"burned\":\"{burned}\",\"cuLaunch\":{cu_launch},\"cuBuyMax\":{cu_buy},\"cuSellMax\":{cu_sell},\"cuMigrate\":{cu_migrate}}}",

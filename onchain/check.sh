@@ -14,7 +14,7 @@ LEAN_PATH="$(lake env printenv LEAN_PATH)" ./vendor/lean-svm/.lake/build/bin/lea
 sha="$(sha256sum build/bound_launch.so | cut -c1-64)"
 if grep -q "$sha" devnet-launch.json; then echo "the same bytes as the program on devnet"; else echo "NOT the bytes of the program on devnet: $sha"; fi
 LEAN_PATH="$(lake env printenv LEAN_PATH)" ./vendor/lean-svm/.lake/build/bin/lean-svm build BoundPerp BoundPerp.entrypoint -o build/bound_perp.so
-(cd test && cargo run --release && cargo run --release --bin perp)
+(cd test && cargo run --release && cargo run --release -- attack && cargo run --release --bin perp)
 (cd ../lean && lake build Bound)
 LEAN_PATH=../lean/.lake/build/lib/lean lean --run CheckTrace.lean build/trace.txt
 LEAN_PATH=../lean/.lake/build/lib/lean lean --run CheckPerpTrace.lean build/perp_trace.txt
